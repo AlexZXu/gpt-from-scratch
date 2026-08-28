@@ -32,6 +32,67 @@ class MultiHeadAttention(nn.Module):
         self.kq_dim = kq_dim # d_k
         self.v_dim = v_dim
 
+        self.W_q = nn.Linear(in_features=self.embedding_dim, out_features=self.kq_dim * self.num_heads, bias=None)
+        self.W_k = nn.Linear(in_features=self.embedding_dim, out_features=self.kq_dim * self.num_heads, bias=None)
+        self.W_v = nn.Linear(in_features=self.embedding_dim, out_features=self.v_dim * self.num_heads, bias=None)
+
+        self.W_o = nn.Linear(in_features=self.v_dim * self.num_heads, out_features=self.embedding_dim)
+
+        self.masked = masked
+
+    def forward(self, V_initial: torch.Tensor, K_initial: torch.Tensor, Q_initial: torch.Tensor, source_matrix = torch.Tensor([1])):
+        # -1 is columns of attention matrix, -2 is rows of attention matrix
+        # Source matrix is shape (batch_size, seq_len). True if is value, False if is padding or otherwise ignore.
+        
+        seq_len = Q_initial.shape[1]
+
+        # Q_initial shape: (batch, seq_len, embed_dim) * W_q shape (num_heads, embed_dim, kq_dim * num_heads)
+        # Q shape: (batch, seq_len, kq_dim * num_heads) -> (batch, seq_len, num_heads, kq_dim) -> (batch, num_heads, seq_len, kq_dim)
+        # K shape: (batch, num_heads, seq_len, kq_dim)
+        # V shape: (batch, num_heads, seq_len, v_dim)
+
+        Q = self.W_q(Q_initial)
+        K = self.W_k(K_initial)
+        V = self.W_v(V_initial)
+
+        Q = Q.reshape(Q.shape[0], Q.shape[1], self.num_heads, self.kq_dim).permute(0, 2, 1, 3)
+        K = K.reshape(K.shape[0], K.shape[1], self.num_heads, self.kq_dim).permute(0, 2, 1, 3)
+        V = V.reshape(V.shape[0], V.shape[1], self.num_heads, self.v_dim).permute(0, 2, 1, 3)
+
+        # matmul shape: (batch, heads, seq_len, seq_len)
+
+        # source matrix: (batch, 1, 1, seq_len)
+        source_matrix = source_matrix.unsqueeze(-1).unsqueeze(1).permute(0, 1, 3, 2)
+        
+        matmul_scaled : torch.Tensor = (Q @ torch.transpose(K, dim0=-2, dim1=-1)) / self.kq_dim
+
+        matmul_scaled = matmul_scaled.masked_fill(~source_matrix, -torch.inf)
+
+        if (self.masked):
+            mask = torch.tril(torch.ones(size=(seq_len, seq_len), dtype=torch.bool))
+            matmul_scaled = matmul_scaled.masked_fill(~mask, -torch.inf)
+
+        attention_scores = torch.softmax(matmul_scaled, dim=-1)
+
+        results = attention_scores @ V # (batches, num_heads, seq_len, v_dim)
+
+        results = results.permute(0, 2, 3, 1) # (batches, seq_len, num_heads, v_dim)
+        results = results.reshape(results.shape[0], results.shape[1], self.v_dim * self.num_heads)
+
+        results = self.W_o(results) 
+        
+        return results, attention_scores
+
+
+
+class MultiHeadAttentionExtraDim(nn.Module):
+    def __init__(self, num_heads, embedding_dim, kq_dim, v_dim, masked=False):
+        super(MultiHeadAttentionExtraDim, self).__init__()
+        self.num_heads = num_heads
+        self.embedding_dim = embedding_dim
+        self.kq_dim = kq_dim # d_k
+        self.v_dim = v_dim
+
         self.W_q = nn.Parameter(torch.randn(self.num_heads, self.embedding_dim, self.kq_dim))
         self.W_k = nn.Parameter(torch.randn(self.num_heads, self.embedding_dim, self.kq_dim))
         self.W_v = nn.Parameter(torch.randn(self.num_heads, self.embedding_dim, self.v_dim))
@@ -44,6 +105,8 @@ class MultiHeadAttention(nn.Module):
         # -1 is columns of attention matrix, -2 is rows of attention matrix
         # Source matrix is shape (batch_size, seq_len). True if is value, False if is padding or otherwise ignore.
 
+        # Q_initial shape: (batch, num_heads, seq_len, embed_dim) * W_q shape (num_heads, embed_dim, kq_dim)
+        # Q shape: (batch, num_heads, seq_len, kq_dim)
         Q = Q_initial @ self.W_q * source_matrix.unsqueeze(-1)
         K = K_initial @ self.W_k * source_matrix.unsqueeze(-1)
         V = V_initial @ self.W_v
@@ -85,6 +148,8 @@ class SingleAttentionHead(nn.Module):
         Q = self.W_q(Q_initial) * source_matrix.unsqueeze(-1)
         K = self.W_k(K_initial) * source_matrix.unsqueeze(-1)
         V = self.W_v(V_initial)
+
+        # (batch, seq_len, kq_dim)
 
         matmul_scaled : torch.Tensor = (Q @ torch.transpose(K, dim0=-2, dim1=-1)) / self.kq_dim
 
