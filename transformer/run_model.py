@@ -2,13 +2,13 @@ from encoder import Embedder, MultiHeadAttention
 import torch
 
 VOCAB_DIM = 6
-EMBEDDING_DIM = 512
+EMBEDDING_DIM = 4
 MAX_SEQ_LEN = 3
-HEADS = 8
+HEADS = 2
 
 def main():
     encoder = Embedder(vocab_dim=VOCAB_DIM, embedding_dim=EMBEDDING_DIM, max_seq_len=MAX_SEQ_LEN)
-    attention = MultiHeadAttention(num_heads=HEADS, embedding_dim=EMBEDDING_DIM, kq_dim=64, v_dim=64)
+    attention = MultiHeadAttention(num_heads=HEADS, embedding_dim=EMBEDDING_DIM, kq_dim=3, v_dim=3)
 
     test_tensor = torch.tensor( # (batch, seq_len)
         [
@@ -18,13 +18,21 @@ def main():
         ]
     )
 
+    test_tensor_2 = torch.tensor(
+        [
+            [4],
+            [2],
+            [5]
+        ]
+    )
+
+
     encoded, non_padding_matrix = encoder(test_tensor)
+    encoded2, non_padding_matrix_2 = encoder(test_tensor_2)
 
-    encoded = encoded.unsqueeze(1).repeat(1, HEADS, 1, 1)
-    non_padding_matrix = non_padding_matrix.unsqueeze(1).repeat(1, HEADS, 1)
+    self_attention, attention_scores = attention(encoded, encoded, encoded2, non_padding_matrix) # V, K, Q
 
-    self_attention = attention(encoded, encoded, encoded, non_padding_matrix)
-
+    print(attention_scores)
     print(self_attention)
     print(self_attention.shape)
         
