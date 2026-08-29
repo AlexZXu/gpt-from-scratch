@@ -10,13 +10,14 @@ KQ_DIM = 3
 V_DIM = 3
 FF_DIM = 6
 MASKING = False
-N = 8
+N = 1
 
 class EncoderBlock(nn.Module):
     def __init__(self):
         super(EncoderBlock, self).__init__()
         self.attention = MultiHeadAttention(num_heads=HEADS, embedding_dim=EMBEDDING_DIM, kq_dim=KQ_DIM, v_dim=V_DIM)
-        self.layer_norm = nn.LayerNorm(normalized_shape=(EMBEDDING_DIM))
+        self.norm1 = nn.LayerNorm(normalized_shape=(EMBEDDING_DIM))
+        self.norm2 = nn.LayerNorm(normalized_shape=(EMBEDDING_DIM))
         self.ffn = nn.Sequential(
             nn.Linear(EMBEDDING_DIM, FF_DIM),
             nn.ReLU(),
@@ -28,11 +29,11 @@ class EncoderBlock(nn.Module):
         
         results, attention_scores = self.attention(X, X, X, source_matrix)
         X = X + results
-        X = self.layer_norm(X)
+        X = self.norm1(X)
 
         ffn_res = self.ffn(X)
         X = X + ffn_res
-        X = self.layer_norm(X)
+        X = self.norm2(X)
 
         return X
         

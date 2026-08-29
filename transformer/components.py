@@ -63,7 +63,8 @@ class MultiHeadAttention(nn.Module):
         # matmul shape: (batch, heads, seq_len, seq_len)
 
         # source matrix: (batch, 1, 1, seq_len)
-        source_matrix = source_matrix.unsqueeze(-1).unsqueeze(1).permute(0, 1, 3, 2)
+        if (source_matrix.ndim == 2):
+            source_matrix = source_matrix.unsqueeze(-1).unsqueeze(1).permute(0, 1, 3, 2)
         
         matmul_scaled : torch.Tensor = (Q @ torch.transpose(K, dim0=-2, dim1=-1)) / self.kq_dim
 
