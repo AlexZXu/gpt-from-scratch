@@ -1,6 +1,8 @@
 import torch
 import torch.nn as nn
 
+BATCH_SIZE = 3
+
 class Embedder(nn.Module):
     def __init__(self, vocab_dim, embedding_dim, max_seq_len):
         super(Embedder, self).__init__()
@@ -76,6 +78,8 @@ class MultiHeadAttention(nn.Module):
 
         attention_scores = torch.softmax(matmul_scaled, dim=-1)
 
+        assert attention_scores.shape[1:] == (Q_seq_len, K_seq_len)
+
         results = attention_scores @ V # (batches, num_heads, seq_len, v_dim)
 
         results = results.permute(0, 2, 3, 1) # (batches, seq_len, num_heads, v_dim)
@@ -116,6 +120,9 @@ class MultiHeadAttentionExtraDim(nn.Module):
         Q = Q_initial @ self.W_q * source_matrix.unsqueeze(-1)
         K = K_initial @ self.W_k * source_matrix.unsqueeze(-1)
         V = V_initial @ self.W_v
+
+        BATCH_SIZE = 3
+        SEQ_LEN = Q_initial.shape[2]
 
         matmul_scaled : torch.Tensor = (Q @ torch.transpose(K, dim0=-2, dim1=-1)) / self.kq_dim
 

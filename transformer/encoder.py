@@ -10,7 +10,7 @@ KQ_DIM = 3
 V_DIM = 3
 FF_DIM = 6
 MASKING = False
-N = 1
+N = 8
 
 class EncoderBlock(nn.Module):
     def __init__(self):
@@ -43,7 +43,11 @@ class Encoder(nn.Module):
         super(Encoder, self).__init__()
 
         self.embedder = Embedder(vocab_dim=VOCAB_DIM, embedding_dim=EMBEDDING_DIM, max_seq_len=MAX_SEQ_LEN)
-        self.enc_block = EncoderBlock()
+        self.encoder_blocks = []
+
+        for _ in range(N):
+            encoder_block = EncoderBlock()
+            self.encoder_blocks.append(encoder_block)
 
     def forward(self, X):
         # X shape: (batch, seq_len)
@@ -52,9 +56,13 @@ class Encoder(nn.Module):
 
         curr_X = embedded
         block_outputs = []
-        for _ in range(N):
-            curr_X = self.enc_block(curr_X, non_padding_matrix)
+        for i in range(N):
+            enc_block = self.encoder_blocks[i]
+            curr_X = enc_block(curr_X, non_padding_matrix)
+
             block_outputs.append(curr_X)
 
         return curr_X, block_outputs
+
+
 

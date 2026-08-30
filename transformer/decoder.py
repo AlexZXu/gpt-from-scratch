@@ -11,6 +11,7 @@ V_DIM = 3
 FF_DIM = 6
 MASKING = False
 N = 8
+BATCH_DIM = 3
 
 class DecoderBlock(nn.Module):
     def __init__(self):
@@ -42,4 +43,33 @@ class DecoderBlock(nn.Module):
         X = X + ffn_res
         X = self.norm3(X)
                 
+        return X
+
+
+class Decoder(nn.Module):
+    def __init__(self):
+        super(Decoder, self).__init__()
+        self.embedder = Embedder(vocab_dim=VOCAB_DIM, embedding_dim=EMBEDDING_DIM, max_seq_len=MAX_SEQ_LEN)
+        self.decoder_blocks = []
+
+        for _ in range(N):
+            decoder_block = DecoderBlock()
+            self.decoder_blocks.append(decoder_block)
+
+        self.linear = nn.Linear(in_features=EMBEDDING_DIM, out_features=VOCAB_DIM)
+        self.softmax = nn.Softmax(dim=-1)
+
+    def forward(self, X, enc_input):
+        embedded, non_padding_matrix = self.embedder(X)
+        curr_X = embedded
+
+        for i in range(N):
+            dec_block = self.decoder_blocks[i]
+
+            curr_X = dec_block(curr_X, non_padding_matrix, enc_input)
+
+        X = self.linear(curr_X)
+
+        assert X.shape == (BATCH_DIM, MAX_SEQ_LEN, EMBEDDING_DIM)
+
         return X

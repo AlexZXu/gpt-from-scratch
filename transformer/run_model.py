@@ -1,36 +1,63 @@
 from components import Embedder, MultiHeadAttention
 from encoder import EncoderBlock, Encoder
-from decoder import DecoderBlock
+from decoder import DecoderBlock, Decoder
+from transformer_model import Transformer
 import torch
+import torch.optim as optim
+import torch.nn as nn
 
 VOCAB_DIM = 6
 EMBEDDING_DIM = 4
 MAX_SEQ_LEN = 3
 
 def main():
+    # 0 is padding
+    # n-1 is end of sequence
 
     test_tensor = torch.tensor( # (batch, seq_len)
         [
-            [1, 2, 5],
+            [1, 2, 2],
             [2, 3, 1],
-            [4, 5, 0]
+            [4, 3, 0]
         ]
     )
 
-    encoder = Encoder()
+    test_tensor_2 = torch.tensor(
+        [
+            [5, 1, 2],
+            [5, 3, 4],
+            [5, 2, 3]   
+        ]
+    )
 
-    encoding_res, outputs = encoder(test_tensor)
+    true_tensor = torch.tensor(
+        [
+            [1, 2, 4],
+            [3, 4, 1],
+            [2, 3, 1]
+        ]
+    )
 
-    print(encoding_res)
+    transformer = Transformer()
+    adam = optim.Adam(params=transformer.parameters(), betas=(0.9, 0.98), eps=1e-9)
+    criterion = nn.CrossEntropyLoss()
 
-    embedder = Embedder(vocab_dim=VOCAB_DIM, embedding_dim=EMBEDDING_DIM, max_seq_len=MAX_SEQ_LEN)
-    embed_tensor, non_padding_matrix = embedder(test_tensor)
 
-    decoder_block = DecoderBlock()
+    for _ in range(4000):
+        transformer.zero_grad()
 
-    test = decoder_block(embed_tensor, non_padding_matrix, encoding_res)
+        outputs = transformer(test_tensor, test_tensor_2)
 
-    print(test)
+        outputs = outputs.reshape(-1, outputs.shape[-1])
+        true_tensor = true_tensor.flatten()
+
+        loss = criterion(outputs, true_tensor)
+        print(loss)
+
+        loss.backward()
+
+        adam.step()
+
 
 if (__name__ == "__main__"):
     main()
