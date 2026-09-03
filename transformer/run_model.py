@@ -1,7 +1,7 @@
-from components import Embedder, MultiHeadAttention
-from encoder import EncoderBlock, Encoder
-from decoder import DecoderBlock, Decoder
-from transformer_model import Transformer
+from transformer.components import Embedder, MultiHeadAttention, TransformerProps
+from transformer.encoder import EncoderBlock, Encoder
+from transformer.decoder import DecoderBlock, Decoder
+from transformer.transformer_model import Transformer
 import torch
 import torch.optim as optim
 import torch.nn as nn
@@ -44,10 +44,10 @@ def main():
         ]
     )
 
-    transformer = Transformer()
+    transformer_properties = TransformerProps()
+    transformer = Transformer(transformer_props=transformer_properties)
     adam = optim.Adam(params=transformer.parameters(), betas=(0.9, 0.98), eps=1e-9)
     criterion = nn.CrossEntropyLoss()
-
 
     for _ in range(4000):
         transformer.zero_grad()

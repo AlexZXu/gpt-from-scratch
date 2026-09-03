@@ -1,22 +1,37 @@
-import torch
+from transformer.transformer_model import Transformer
+
 import pandas as pd
-from torch.utils.data import Dataset
+import torch
+from torch.utils.data import Dataset, DataLoader
+from torch.nn.utils.rnn import pad_sequence
+import torch.optim as optim
+import torch.nn as nn
 
 class CustomTextDataset(Dataset):
-    def __init__(self, csv_file, seq_len, transform=None):
+    def __init__(self, csv_file, transform=None):
         self.csv = pd.read_csv(csv_file)
-        self.seq_len = seq_len
 
         # Build vocabularies
         eng_tokens = []
         fra_tokens = []
 
+        self.eng_max_len = 0
+        self.fra_max_len = 0
+
         for eng, fra in zip(self.csv.iloc[:, 0], self.csv.iloc[:, 1]):
             eg = str(eng)
             fr = str(fra)
-            eng_tokens.extend(eg.lower().split())
-            fra_tokens.extend(fr.lower().split())
 
+            eng_split = eg.lower().split()
+            fra_split = fr.lower().split()
+            eng_tokens.extend(eng_split)
+            fra_tokens.extend(fra_split)
+
+            if ((len(eng_split) + 2) > self.eng_max_len):
+                self.eng_max_len = (len(eng_split) + 2)
+            if ((len(fra_split) + 2) > self.fra_max_len):
+                self.fra_max_len = (len(fra_split) + 2)
+        
         # Special tokens
         special_tokens = ["<pad>", "<unk>", "<bos>", "<eos>"]
 
@@ -32,6 +47,12 @@ class CustomTextDataset(Dataset):
 
     def export_vocab(self):
         return self.eng_vocab, self.fra_vocab
+
+    def export_vocab_dims(self):
+        return len(self.eng_vocab), len(self.fra_vocab)
+
+    def max_seq_len(self):
+        return self.eng_max_len, self.fra_max_len
         
     def __len__(self):
         return len(self.csv)
@@ -61,8 +82,39 @@ class CustomTextDataset(Dataset):
             torch.tensor(fra_ids)
         )
 
+def collate_fn(batch):
+    inputs = [item[0] for item in batch]
+    outputs = [item[1] for item in batch]
 
-ds = CustomTextDataset(csv_file="en-fr-short.csv", seq_len=50)
+    padded_inputs = pad_sequence(inputs, batch_first=True, padding_value=0)
+    padded_outputs = pad_sequence(outputs, batch_first=True, padding_value=0)
 
-eng, fra = ds.export_vocab()
-print(len(eng), len(fra))
+    return padded_inputs, padded_outputs
+
+
+def main():
+    ds = CustomTextDataset(csv_file="data-processor\\en-fr-short.csv")
+    dl = DataLoader(dataset=ds, batch_size=16, collate_fn=collate_fn)
+
+    
+    transformer = Transformer()
+    adam = optim.Adam(params=transformer.parameters(), betas=(0.9, 0.98), eps=1e-9)
+    criterion = nn.CrossEntropyLoss()
+
+    for batch in dl:
+        transformer.zero_grad()
+
+        results = transformer(batch[0], batch[1])
+
+        print(results) 
+
+        # loss = criterion(outputs, true_tensor)
+        # print(loss)
+
+        # loss.backward()
+
+        # adam.step()
+
+
+if (__name__ == "__main__"):
+    main()

@@ -1,31 +1,20 @@
 import torch
 import torch.nn as nn
-from components import MultiHeadAttention, Embedder
-
-VOCAB_DIM = 6
-EMBEDDING_DIM = 4
-MAX_SEQ_LEN = 3
-HEADS = 2
-KQ_DIM = 3
-V_DIM = 3
-FF_DIM = 6
-MASKING = False
-N = 8
-BATCH_DIM = 3
+from transformer.components import MultiHeadAttention, Embedder, TransformerProps
 
 class DecoderBlock(nn.Module):
-    def __init__(self):
+    def __init__(self, props: TransformerProps):
         super(DecoderBlock, self).__init__()
 
-        self.masked_self_attention = MultiHeadAttention(num_heads=HEADS, embedding_dim=EMBEDDING_DIM, kq_dim=KQ_DIM, v_dim=V_DIM, masked=True)
-        self.cross_attention = MultiHeadAttention(num_heads=HEADS, embedding_dim=EMBEDDING_DIM, kq_dim=KQ_DIM, v_dim=V_DIM)
-        self.norm1 = nn.LayerNorm(normalized_shape=(EMBEDDING_DIM))
-        self.norm2 = nn.LayerNorm(normalized_shape=(EMBEDDING_DIM))
-        self.norm3 = nn.LayerNorm(normalized_shape=(EMBEDDING_DIM))
+        self.masked_self_attention = MultiHeadAttention(num_heads=props.num_heads, d_model=props.d_model, d_head=props.d_head, masked=True)
+        self.cross_attention = MultiHeadAttention(num_heads=props.num_heads, d_model=props.d_model, d_head=props.d_head)
+        self.norm1 = nn.LayerNorm(normalized_shape=(props.d_model))
+        self.norm2 = nn.LayerNorm(normalized_shape=(props.d_model))
+        self.norm3 = nn.LayerNorm(normalized_shape=(props.d_model))
         self.ffn = nn.Sequential(
-            nn.Linear(in_features=EMBEDDING_DIM, out_features=FF_DIM),
+            nn.Linear(in_features=props.d_model, out_features=props.d_ff),
             nn.ReLU(),
-            nn.Linear(in_features=FF_DIM, out_features=EMBEDDING_DIM),
+            nn.Linear(in_features=props.d_ff, out_features=props.d_model),
         )
 
     def forward(self, X, source_matrix, encoder_input):
@@ -47,29 +36,29 @@ class DecoderBlock(nn.Module):
 
 
 class Decoder(nn.Module):
-    def __init__(self):
+    def __init__(self, props: TransformerProps):
         super(Decoder, self).__init__()
-        self.embedder = Embedder(vocab_dim=VOCAB_DIM, embedding_dim=EMBEDDING_DIM, max_seq_len=MAX_SEQ_LEN)
+        self.props = props
+
+        self.embedder = Embedder(vocab_dim=props.vocab_dim, embedding_dim=props.d_model, max_seq_len=props.max_seq_len)
         self.decoder_blocks = []
 
-        for _ in range(N):
-            decoder_block = DecoderBlock()
+        for _ in range(props.n):
+            decoder_block = DecoderBlock(props=self.props)
             self.decoder_blocks.append(decoder_block)
 
-        self.linear = nn.Linear(in_features=EMBEDDING_DIM, out_features=VOCAB_DIM)
+        self.linear = nn.Linear(in_features=props.d_model, out_features=props.vocab_dim)
         self.softmax = nn.Softmax(dim=-1)
 
     def forward(self, X, enc_input):
         embedded, non_padding_matrix = self.embedder(X)
         curr_X = embedded
 
-        for i in range(N):
+        for i in range(self.props.n):
             dec_block = self.decoder_blocks[i]
 
             curr_X = dec_block(curr_X, non_padding_matrix, enc_input)
 
         X = self.linear(curr_X)
-
-        assert X.shape == (BATCH_DIM, MAX_SEQ_LEN, EMBEDDING_DIM)
 
         return X

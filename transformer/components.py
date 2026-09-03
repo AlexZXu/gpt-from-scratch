@@ -1,7 +1,19 @@
 import torch
 import torch.nn as nn
+import math
 
-BATCH_SIZE = 3
+class TransformerProps:
+    def __init__(self):
+        self.d_model = 512
+        self.d_head = 256
+        self.d_ff = 512
+        self.num_heads = 20
+        self.num_groups = 4
+        self.n = 8
+        self.max_seq_len = 100
+        self.vocab_dim = 400
+        self.enc_vocab_dim = 400
+        self.dec_vocab_dim = 400
 
 class Embedder(nn.Module):
     def __init__(self, vocab_dim, embedding_dim, max_seq_len):
@@ -27,25 +39,26 @@ class Embedder(nn.Module):
 
 
 class MultiHeadAttention(nn.Module):
-    def __init__(self, num_heads, embedding_dim, kq_dim, v_dim, masked=False):
+    def __init__(self, num_heads, d_model, d_head, masked=False):
         super(MultiHeadAttention, self).__init__()
         self.num_heads = num_heads
-        self.embedding_dim = embedding_dim
-        self.kq_dim = kq_dim # d_k
-        self.v_dim = v_dim
+        self.d_model = d_model
+        self.d_head = d_head
+        self.masked = masked
 
-        self.W_q = nn.Linear(in_features=self.embedding_dim, out_features=self.kq_dim * self.num_heads, bias=None)
-        self.W_k = nn.Linear(in_features=self.embedding_dim, out_features=self.kq_dim * self.num_heads, bias=None)
-        self.W_v = nn.Linear(in_features=self.embedding_dim, out_features=self.v_dim * self.num_heads, bias=None)
+        self.W_q = nn.Linear(in_features=self.d_model, out_features=self.d_head * self.num_heads, bias=None)
+        self.W_k = nn.Linear(in_features=self.d_model, out_features=self.d_head * self.num_heads, bias=None)
+        self.W_v = nn.Linear(in_features=self.d_model, out_features=self.d_head * self.num_heads, bias=None)
 
-        self.W_o = nn.Linear(in_features=self.v_dim * self.num_heads, out_features=self.embedding_dim)
+        self.W_o = nn.Linear(in_features=self.d_head * self.num_heads, out_features=self.d_model)
 
         self.masked = masked
 
-    def forward(self, V_initial: torch.Tensor, K_initial: torch.Tensor, Q_initial: torch.Tensor, source_matrix = torch.Tensor([1])):
+    def forward(self, V_initial: torch.Tensor, K_initial: torch.Tensor, Q_initial: torch.Tensor, key_padding_mask=None):
         # -1 is columns of attention matrix, -2 is rows of attention matrix
         # Source matrix is shape (batch_size, seq_len). True if is value, False if is padding or otherwise ignore.
         
+        batch_size = Q_initial.shape[0]
         Q_seq_len = Q_initial.shape[1]
         K_seq_len = K_initial.shape[1]
 
@@ -58,37 +71,32 @@ class MultiHeadAttention(nn.Module):
         K = self.W_q(K_initial)
         V = self.W_v(V_initial)
 
-        Q = Q.reshape(Q.shape[0], Q.shape[1], self.num_heads, self.kq_dim).permute(0, 2, 1, 3)
-        K = K.reshape(K.shape[0], K.shape[1], self.num_heads, self.kq_dim).permute(0, 2, 1, 3)
-        V = V.reshape(V.shape[0], V.shape[1], self.num_heads, self.v_dim).permute(0, 2, 1, 3)
+        Q = Q.reshape(Q.shape[0], Q.shape[1], self.num_heads, self.d_head).permute(0, 2, 1, 3)
+        K = K.reshape(K.shape[0], K.shape[1], self.num_heads, self.d_head).permute(0, 2, 1, 3)
+        V = V.reshape(V.shape[0], V.shape[1], self.num_heads, self.d_head).permute(0, 2, 1, 3)
 
-        # matmul shape: (batch, heads, seq_len, seq_len)
+        scores : torch.Tensor = (Q @ K.transpose(-2, -1)) / math.sqrt(self.d_head)
 
-        # source matrix: (batch, 1, 1, seq_len)
-        if (source_matrix.ndim == 2):
-            source_matrix = source_matrix.unsqueeze(-1).unsqueeze(1).permute(0, 1, 3, 2)
-        
-        matmul_scaled : torch.Tensor = (Q @ torch.transpose(K, dim0=-2, dim1=-1)) / self.kq_dim
-
-        matmul_scaled = matmul_scaled.masked_fill(~source_matrix, -torch.inf)
+        if (key_padding_mask is not None):
+            scores = scores.masked_fill(
+                ~key_padding_mask[:, None, None, :], 
+                -torch.inf
+            )
 
         if (self.masked):
-            mask = torch.tril(torch.ones(size=(Q_seq_len, K_seq_len), dtype=torch.bool))
-            matmul_scaled = matmul_scaled.masked_fill(~mask, -torch.inf)
+            causal_mask = torch.tril(torch.ones(size=(Q_seq_len, K_seq_len), dtype=torch.bool, device=Q.device))
+            scores = scores.masked_fill(~causal_mask, -torch.inf)
 
-        attention_scores = torch.softmax(matmul_scaled, dim=-1)
-
-        assert attention_scores.shape[1:] == (Q_seq_len, K_seq_len)
+        attention_scores = torch.softmax(scores, dim=-1)
 
         results = attention_scores @ V # (batches, num_heads, seq_len, v_dim)
 
         results = results.permute(0, 2, 3, 1) # (batches, seq_len, num_heads, v_dim)
-        results = results.reshape(results.shape[0], results.shape[1], self.v_dim * self.num_heads)
+        results = results.reshape(results.shape[0], results.shape[1], self.d_head * self.num_heads)
 
         results = self.W_o(results)
         
         return results, attention_scores
-
 
 """
 PREVIOUS VERSIONS

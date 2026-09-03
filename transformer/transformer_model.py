@@ -1,14 +1,16 @@
-from encoder import Encoder
-from decoder import Decoder
+from transformer.encoder import Encoder
+from transformer.decoder import Decoder
+from transformer.components import TransformerProps
 import torch
 import torch.nn as nn
 
+
 class Transformer(nn.Module):
-    def __init__(self):
+    def __init__(self, transformer_props : TransformerProps):
         super(Transformer, self).__init__()
 
-        self.encoder = Encoder()
-        self.decoder = Decoder()
+        self.encoder = Encoder(props=transformer_props)
+        self.decoder = Decoder(props=transformer_props)
 
     def forward(self, X, Y):
         encoding_res, outputs = self.encoder(X)
