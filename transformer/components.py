@@ -90,7 +90,6 @@ class MultiHeadAttention(nn.Module):
         return results, attention_scores
 
 
-
 """
 PREVIOUS VERSIONS
 """

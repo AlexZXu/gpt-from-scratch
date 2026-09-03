@@ -9,6 +9,12 @@ import torch.nn as nn
 VOCAB_DIM = 6
 EMBEDDING_DIM = 4
 MAX_SEQ_LEN = 3
+HEADS = 2
+KQ_DIM = 3
+V_DIM = 3
+FF_DIM = 6
+MASKING = False
+N = 8
 
 def main():
     # 0 is padding
