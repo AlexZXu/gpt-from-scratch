@@ -53,7 +53,7 @@ class Encoder(nn.Module):
 
             block_outputs.append(curr_X)
 
-        return curr_X, block_outputs
+        return curr_X, block_outputs, non_padding_matrix
 
 
 

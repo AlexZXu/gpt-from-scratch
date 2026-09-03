@@ -17,14 +17,14 @@ class DecoderBlock(nn.Module):
             nn.Linear(in_features=props.d_ff, out_features=props.d_model),
         )
 
-    def forward(self, X, source_matrix, encoder_input):
+    def forward(self, X, source_matrix, encoder_input, enc_padding_mask):
         # X shape: (batch, seq_len, embedding_dim)
 
         res1, attention_scores_1 = self.masked_self_attention(X, X, X, source_matrix)
         X = X + res1
         X = self.norm1(X)
 
-        res2, attention_scores_2 = self.masked_self_attention(encoder_input, encoder_input, X, source_matrix)
+        res2, attention_scores_2 = self.cross_attention(encoder_input, encoder_input, X, enc_padding_mask)
         X = X + res2
         X = self.norm2(X)
 
@@ -50,14 +50,14 @@ class Decoder(nn.Module):
         self.linear = nn.Linear(in_features=props.d_model, out_features=props.dec_vocab_dim)
         self.softmax = nn.Softmax(dim=-1)
 
-    def forward(self, X, enc_input):
+    def forward(self, X, enc_input, enc_padding_mask):
         embedded, non_padding_matrix = self.embedder(X)
         curr_X = embedded
 
         for i in range(self.props.n):
             dec_block = self.decoder_blocks[i]
 
-            curr_X = dec_block(curr_X, non_padding_matrix, enc_input)
+            curr_X = dec_block(curr_X, non_padding_matrix, enc_input, enc_padding_mask)
 
         X = self.linear(curr_X)
 

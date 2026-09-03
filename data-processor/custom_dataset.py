@@ -1,5 +1,5 @@
 from transformer.transformer_model import Transformer
-from transformer.components import TransformerProps
+from transformer.components import TransformerProps, Embedder
 import pandas as pd
 import torch
 from torch.utils.data import Dataset, DataLoader
@@ -9,7 +9,7 @@ import torch.nn as nn
 
 class CustomTextDataset(Dataset):
     def __init__(self, csv_file, transform=None):
-        self.csv = pd.read_csv(csv_file)
+        self.csv = pd.read_csv(csv_file, dtype="str")
 
         # Build vocabularies
         eng_tokens = []
@@ -61,8 +61,8 @@ class CustomTextDataset(Dataset):
         eng = self.csv.iloc[idx, 0]
         fra = self.csv.iloc[idx, 1]
 
-        eng = "<bos> " + eng + " <eos>"
-        fra = "<bos> " + fra + " <eos>"
+        eng = "<bos> " + str(eng) + " <eos>"
+        fra = "<bos> " + str(fra) + " <eos>"
 
         eng = eng.lower().split()
         fra = fra.lower().split()
@@ -97,29 +97,43 @@ def main():
     enc_vocab_dim, dec_vocab_dim = ds.export_vocab_dims()
     enc_max_seq_len, dec_max_seq_len = ds.max_seq_len()
 
-    print(enc_vocab_dim, dec_vocab_dim)
-    print(enc_max_seq_len, dec_max_seq_len)
+    dl = DataLoader(dataset=ds, batch_size=32, collate_fn=collate_fn)
 
-    dl = DataLoader(dataset=ds, batch_size=16, collate_fn=collate_fn)
+    props = TransformerProps({
+        "enc_max_seq_len": enc_max_seq_len,
+        "dec_max_seq_len": dec_max_seq_len,
+        "enc_vocab_dim": enc_vocab_dim,
+        "dec_vocab_dim": dec_vocab_dim
+    })
 
-    props = TransformerProps({})
-    transformer = Transformer(transformer_props=)
+    transformer = Transformer(transformer_props=props)
     adam = optim.Adam(params=transformer.parameters(), betas=(0.9, 0.98), eps=1e-9)
-    criterion = nn.CrossEntropyLoss()
+    criterion = nn.CrossEntropyLoss(ignore_index=0)
 
-    # for batch in dl:
-    #     transformer.zero_grad()
+    for epoch in range(100):
+        running_loss = 0
+        for batch in dl:
+            transformer.zero_grad()
 
-    #     results = transformer(batch[0], batch[1])
+            results = transformer(batch[0], batch[1])
+            results = results.reshape(-1, results.shape[-1])
 
-    #     print(results) 
+            # generate true tensor
+            true_tensor = batch[1]
+            true_tensor = torch.roll(true_tensor, shifts=-1, dims=1)
+            true_tensor[:, -1] = 0
+            true_tensor = true_tensor.flatten()
 
-    #     # loss = criterion(outputs, true_tensor)
-    #     # print(loss)
+            loss = criterion(results, true_tensor)
+            running_loss += loss
 
-    #     # loss.backward()
+            loss.backward()
 
-    #     # adam.step()
+            adam.step()
+
+        running_loss /= len(dl)
+        print(f"EPOCH {epoch}: {running_loss}")
+        torch.save(transformer.state_dict(), 'transformer_weights.pth')
 
 
 if (__name__ == "__main__"):

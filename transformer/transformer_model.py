@@ -13,7 +13,7 @@ class Transformer(nn.Module):
         self.decoder = Decoder(props=transformer_props)
 
     def forward(self, X, Y):
-        encoding_res, outputs = self.encoder(X)
-        decoder_res = self.decoder(Y, encoding_res) # outputs are unnormalized logits for CrossEntropy
+        encoding_res, outputs, enc_padding_mask = self.encoder(X)
+        decoder_res = self.decoder(Y, encoding_res, enc_padding_mask) # outputs are unnormalized logits for CrossEntropy
 
         return decoder_res

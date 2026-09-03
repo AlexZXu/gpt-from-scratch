@@ -71,7 +71,7 @@ class MultiHeadAttention(nn.Module):
         # V shape: (batch, num_heads, seq_len, v_dim)
 
         Q = self.W_q(Q_initial)
-        K = self.W_q(K_initial)
+        K = self.W_k(K_initial)
         V = self.W_v(V_initial)
 
         Q = Q.reshape(Q.shape[0], Q.shape[1], self.num_heads, self.d_head).permute(0, 2, 1, 3)
@@ -94,7 +94,7 @@ class MultiHeadAttention(nn.Module):
 
         results = attention_scores @ V # (batches, num_heads, seq_len, v_dim)
 
-        results = results.permute(0, 2, 3, 1) # (batches, seq_len, num_heads, v_dim)
+        results = results.permute(0, 2, 1, 3) # (batches, seq_len, num_heads, v_dim)
         results = results.reshape(results.shape[0], results.shape[1], self.d_head * self.num_heads)
 
         results = self.W_o(results)
