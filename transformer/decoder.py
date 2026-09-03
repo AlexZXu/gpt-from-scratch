@@ -40,14 +40,14 @@ class Decoder(nn.Module):
         super(Decoder, self).__init__()
         self.props = props
 
-        self.embedder = Embedder(vocab_dim=props.vocab_dim, embedding_dim=props.d_model, max_seq_len=props.max_seq_len)
+        self.embedder = Embedder(vocab_dim=props.dec_vocab_dim, embedding_dim=props.d_model, max_seq_len=props.dec_max_seq_len)
         self.decoder_blocks = []
 
         for _ in range(props.n):
             decoder_block = DecoderBlock(props=self.props)
             self.decoder_blocks.append(decoder_block)
 
-        self.linear = nn.Linear(in_features=props.d_model, out_features=props.vocab_dim)
+        self.linear = nn.Linear(in_features=props.d_model, out_features=props.dec_vocab_dim)
         self.softmax = nn.Softmax(dim=-1)
 
     def forward(self, X, enc_input):

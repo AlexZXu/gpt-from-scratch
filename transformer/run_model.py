@@ -44,7 +44,7 @@ def main():
         ]
     )
 
-    transformer_properties = TransformerProps()
+    transformer_properties = TransformerProps(args={})
     transformer = Transformer(transformer_props=transformer_properties)
     adam = optim.Adam(params=transformer.parameters(), betas=(0.9, 0.98), eps=1e-9)
     criterion = nn.CrossEntropyLoss()

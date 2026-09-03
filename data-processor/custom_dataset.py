@@ -1,5 +1,5 @@
 from transformer.transformer_model import Transformer
-
+from transformer.components import TransformerProps
 import pandas as pd
 import torch
 from torch.utils.data import Dataset, DataLoader
@@ -94,26 +94,32 @@ def collate_fn(batch):
 
 def main():
     ds = CustomTextDataset(csv_file="data-processor\\en-fr-short.csv")
+    enc_vocab_dim, dec_vocab_dim = ds.export_vocab_dims()
+    enc_max_seq_len, dec_max_seq_len = ds.max_seq_len()
+
+    print(enc_vocab_dim, dec_vocab_dim)
+    print(enc_max_seq_len, dec_max_seq_len)
+
     dl = DataLoader(dataset=ds, batch_size=16, collate_fn=collate_fn)
 
-    
-    transformer = Transformer()
+    props = TransformerProps({})
+    transformer = Transformer(transformer_props=)
     adam = optim.Adam(params=transformer.parameters(), betas=(0.9, 0.98), eps=1e-9)
     criterion = nn.CrossEntropyLoss()
 
-    for batch in dl:
-        transformer.zero_grad()
+    # for batch in dl:
+    #     transformer.zero_grad()
 
-        results = transformer(batch[0], batch[1])
+    #     results = transformer(batch[0], batch[1])
 
-        print(results) 
+    #     print(results) 
 
-        # loss = criterion(outputs, true_tensor)
-        # print(loss)
+    #     # loss = criterion(outputs, true_tensor)
+    #     # print(loss)
 
-        # loss.backward()
+    #     # loss.backward()
 
-        # adam.step()
+    #     # adam.step()
 
 
 if (__name__ == "__main__"):

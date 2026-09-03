@@ -3,17 +3,20 @@ import torch.nn as nn
 import math
 
 class TransformerProps:
-    def __init__(self):
-        self.d_model = 512
-        self.d_head = 256
-        self.d_ff = 512
-        self.num_heads = 20
-        self.num_groups = 4
-        self.n = 8
-        self.max_seq_len = 100
-        self.vocab_dim = 400
-        self.enc_vocab_dim = 400
-        self.dec_vocab_dim = 400
+    def __init__(self, args: dict = {}):
+        self.d_model = args.get("d_model", 512)
+        self.d_head = args.get("d_head", 64)
+        self.d_ff = args.get("d_ff", 2048)
+        self.num_heads = args.get("num_heads", 8)
+        self.num_groups = args.get("num_groups", 4)
+        self.n = args.get("n", 6)
+
+        # self.max_seq_len = 100
+        # self.vocab_dim = 400
+        self.enc_max_seq_len = args.get("enc_max_seq_len", 100)
+        self.dec_max_seq_len = args.get("dec_max_seq_len", 100)
+        self.enc_vocab_dim = args.get("enc_vocab_dim", 400)
+        self.dec_vocab_dim = args.get("dec_vocab_dim", 400)
 
 class Embedder(nn.Module):
     def __init__(self, vocab_dim, embedding_dim, max_seq_len):

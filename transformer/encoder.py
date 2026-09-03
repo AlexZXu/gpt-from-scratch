@@ -33,7 +33,7 @@ class Encoder(nn.Module):
 
         self.props = props
 
-        self.embedder = Embedder(vocab_dim=props.vocab_dim, embedding_dim=props.d_model, max_seq_len=props.max_seq_len)
+        self.embedder = Embedder(vocab_dim=props.enc_vocab_dim, embedding_dim=props.d_model, max_seq_len=props.enc_max_seq_len)
         self.encoder_blocks = []
 
         for _ in range(props.n):
