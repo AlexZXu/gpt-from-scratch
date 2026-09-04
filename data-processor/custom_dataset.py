@@ -6,6 +6,8 @@ from torch.utils.data import Dataset, DataLoader
 from torch.nn.utils.rnn import pad_sequence
 import torch.optim as optim
 import torch.nn as nn
+import time
+import datetime
 
 class CustomTextDataset(Dataset):
     def __init__(self, csv_file, transform=None):
@@ -93,7 +95,13 @@ def collate_fn(batch):
 
 
 def main():
-    ds = CustomTextDataset(csv_file="data-processor\\en-fr-short.csv")
+    start_time = time.time()
+
+    device = torch.device("mps")
+    torch.set_default_device("mps")
+    torch.set_default_dtype(torch.float32)
+
+    ds = CustomTextDataset(csv_file="data-processor/en-fr-short.csv")
     enc_vocab_dim, dec_vocab_dim = ds.export_vocab_dims()
     enc_max_seq_len, dec_max_seq_len = ds.max_seq_len()
 
@@ -107,6 +115,7 @@ def main():
     })
 
     transformer = Transformer(transformer_props=props)
+    transformer = transformer.to(device=device)
     adam = optim.Adam(params=transformer.parameters(), betas=(0.9, 0.98), eps=1e-9)
     criterion = nn.CrossEntropyLoss(ignore_index=0)
 
@@ -132,8 +141,11 @@ def main():
             adam.step()
 
         running_loss /= len(dl)
-        print(f"EPOCH {epoch}: {running_loss}")
         torch.save(transformer.state_dict(), 'transformer_weights.pth')
+
+        elapsed_time = time.strftime("%H:%M:%S", time.gmtime(time.time() - start_time))
+        print(f"EPOCH {epoch}: {running_loss}")
+        print(f"TRAINING TIME: {elapsed_time}")
 
 
 if (__name__ == "__main__"):
