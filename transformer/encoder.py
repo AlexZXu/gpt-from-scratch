@@ -17,7 +17,7 @@ class EncoderBlock(nn.Module):
     def forward(self, X, source_matrix = torch.Tensor([1])):
         # X shape: (batch, seq_len, embedding_dim)
         
-        results, attention_scores = self.attention(X, X, X, source_matrix)
+        results, attention_scores, kv_cache = self.attention(X, X, X, source_matrix)
         X = X + results
         X = self.norm1(X)
 

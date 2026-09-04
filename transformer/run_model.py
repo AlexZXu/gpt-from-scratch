@@ -6,15 +6,6 @@ import torch
 import torch.optim as optim
 import torch.nn as nn
 
-VOCAB_DIM = 6
-EMBEDDING_DIM = 4
-MAX_SEQ_LEN = 3
-HEADS = 2
-KQ_DIM = 3
-V_DIM = 3
-FF_DIM = 6
-MASKING = False
-N = 8
 
 def main():
     # 0 is padding
@@ -49,7 +40,7 @@ def main():
     adam = optim.Adam(params=transformer.parameters(), betas=(0.9, 0.98), eps=1e-9)
     criterion = nn.CrossEntropyLoss()
 
-    for _ in range(4000):
+    for _ in range(50):
         transformer.zero_grad()
 
         outputs = transformer(test_tensor, test_tensor_2)
@@ -63,6 +54,29 @@ def main():
         loss.backward()
 
         adam.step()
+
+    input_tensor = torch.tensor([
+        [2, 3, 1]
+    ])
+
+    output_tensor = torch.tensor([
+        [5]
+    ])
+
+    transformer.eval()
+
+    for _ in range(20):
+        gen = transformer(
+            input_tensor,
+            output_tensor[:, -1].unsqueeze(1),
+            training=False
+        )
+
+        preds = torch.argmax(gen, dim=-1)
+
+        output_tensor = torch.concat((output_tensor, preds), dim=-1)
+        print(output_tensor)
+
 
 
 if (__name__ == "__main__"):

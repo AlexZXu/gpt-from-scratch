@@ -57,7 +57,14 @@ class MultiHeadAttention(nn.Module):
 
         self.masked = masked
 
-    def forward(self, V_initial: torch.Tensor, K_initial: torch.Tensor, Q_initial: torch.Tensor, key_padding_mask=None):
+    def forward(self, 
+                V_initial: torch.Tensor, 
+                K_initial: torch.Tensor, 
+                Q_initial: torch.Tensor, 
+                key_padding_mask=None,
+                kv_cache=None,
+                mode="self",
+                training=True):
         # -1 is columns of attention matrix, -2 is rows of attention matrix
         # Source matrix is shape (batch_size, seq_len). True if is value, False if is padding or otherwise ignore.
         
@@ -69,10 +76,40 @@ class MultiHeadAttention(nn.Module):
         # Q shape: (batch, seq_len, kq_dim * num_heads) -> (batch, seq_len, num_heads, kq_dim) -> (batch, num_heads, seq_len, kq_dim)
         # K shape: (batch, num_heads, seq_len, kq_dim)
         # V shape: (batch, num_heads, seq_len, v_dim)
+        if (training):
+            Q = self.W_q(Q_initial)
+            K = self.W_k(K_initial)
+            V = self.W_v(V_initial)
+        else:
+            last_input = Q_initial[:, -1, :].unsqueeze(1)
 
-        Q = self.W_q(Q_initial)
-        K = self.W_k(K_initial)
-        V = self.W_v(V_initial)
+            Q = self.W_q(last_input)
+            if (mode == "self"):
+                if (kv_cache is None):
+                    kv_cache = {}
+
+                    K = self.W_k(K_initial)
+                    V = self.W_v(V_initial)
+                    kv_cache["K"] = K
+                    kv_cache["V"] = V
+                else:
+                    kv_cache["K"] = torch.concat((kv_cache["K"], self.W_k(last_input)), dim=1)
+                    kv_cache["V"] = torch.concat((kv_cache["V"], self.W_v(last_input)), dim=1)
+
+                    K = kv_cache["K"]
+                    V = kv_cache["V"]
+            elif (mode == "cross"):
+                if (kv_cache is None):
+                    kv_cache = {}
+
+                    K = self.W_k(K_initial)
+                    V = self.W_v(V_initial)
+                    kv_cache["K"] = K
+                    kv_cache["V"] = V
+                else: 
+                    K = kv_cache["K"]
+                    V = kv_cache["V"]
+
 
         Q = Q.reshape(Q.shape[0], Q.shape[1], self.num_heads, self.d_head).permute(0, 2, 1, 3)
         K = K.reshape(K.shape[0], K.shape[1], self.num_heads, self.d_head).permute(0, 2, 1, 3)
@@ -99,7 +136,7 @@ class MultiHeadAttention(nn.Module):
 
         results = self.W_o(results)
         
-        return results, attention_scores
+        return results, attention_scores, kv_cache
 
 """
 PREVIOUS VERSIONS
