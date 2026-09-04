@@ -1,6 +1,6 @@
 from transformer.components import Embedder, MultiHeadAttention, TransformerProps
 from transformer.encoder import EncoderBlock, Encoder
-from transformer.decoder import DecoderBlock, Decoder
+from transformer.decoder import DecoderBlock, Decoder, DecoderCache
 from transformer.transformer_model import Transformer
 import torch
 import torch.optim as optim
@@ -23,7 +23,7 @@ def main():
         [
             [5, 1, 2],
             [5, 3, 4],
-            [5, 2, 3]   
+            [5, 2, 3]
         ]
     )
 
@@ -40,43 +40,39 @@ def main():
     adam = optim.Adam(params=transformer.parameters(), betas=(0.9, 0.98), eps=1e-9)
     criterion = nn.CrossEntropyLoss()
 
+    true_flat = true_tensor.flatten()
+
     for _ in range(50):
-        transformer.zero_grad()
+        adam.zero_grad(set_to_none=True)
 
         outputs = transformer(test_tensor, test_tensor_2)
-
         outputs = outputs.reshape(-1, outputs.shape[-1])
-        true_tensor = true_tensor.flatten()
 
-        loss = criterion(outputs, true_tensor)
-        print(loss)
+        loss = criterion(outputs, true_flat)
+        print(loss.item())
 
         loss.backward()
-
         adam.step()
 
     input_tensor = torch.tensor([
         [2, 3, 1]
     ])
 
-    output_tensor = torch.tensor([
-        [5]
-    ])
-
     transformer.eval()
 
-    for _ in range(20):
-        gen = transformer(
-            input_tensor,
-            output_tensor[:, -1].unsqueeze(1),
-            training=False
-        )
+    # The cache lives with the decode, not on the model, so generation state cannot
+    # leak into the next call. Feed only the newest token; the rest is in the cache.
+    generated = torch.tensor([[5]])
+    cache = transformer.new_cache()
 
-        preds = torch.argmax(gen, dim=-1)
+    with torch.no_grad():
+        for _ in range(20):
+            logits = transformer(input_tensor, generated[:, -1:], cache=cache)
+            next_token = logits[:, -1, :].argmax(dim=-1, keepdim=True)
 
-        output_tensor = torch.concat((output_tensor, preds), dim=-1)
-        print(output_tensor)
+            generated = torch.cat((generated, next_token), dim=-1)
 
+    print(generated)
 
 
 if (__name__ == "__main__"):

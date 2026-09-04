@@ -14,10 +14,10 @@ class EncoderBlock(nn.Module):
             nn.Linear(props.d_ff, props.d_model)
         )
 
-    def forward(self, X, source_matrix = torch.Tensor([1])):
+    def forward(self, X, key_padding_mask=None):
         # X shape: (batch, seq_len, embedding_dim)
-        
-        results, attention_scores, kv_cache = self.attention(X, X, X, source_matrix)
+
+        results, attention_scores = self.attention(X, X, X, key_padding_mask)
         X = X + results
         X = self.norm1(X)
 
@@ -26,7 +26,7 @@ class EncoderBlock(nn.Module):
         X = self.norm2(X)
 
         return X
-        
+
 class Encoder(nn.Module):
     def __init__(self, props: TransformerProps):
         super(Encoder, self).__init__()
@@ -34,11 +34,12 @@ class Encoder(nn.Module):
         self.props = props
 
         self.embedder = Embedder(vocab_dim=props.enc_vocab_dim, embedding_dim=props.d_model, max_seq_len=props.enc_max_seq_len)
-        self.encoder_blocks = []
 
-        for _ in range(props.n):
-            encoder_block = EncoderBlock(props)
-            self.encoder_blocks.append(encoder_block)
+        # note for important change -> ModuleList, not a plain list: a plain list is invisible to nn.Module, so the
+        # blocks would be left out of parameters(), state_dict() and .to(device).
+        self.encoder_blocks = nn.ModuleList(
+            EncoderBlock(props) for _ in range(props.n)
+        )
 
     def forward(self, X):
         # X shape: (batch, seq_len)
@@ -47,13 +48,9 @@ class Encoder(nn.Module):
 
         curr_X = embedded
         block_outputs = []
-        for i in range(self.props.n):
-            enc_block = self.encoder_blocks[i]
+        for enc_block in self.encoder_blocks:
             curr_X = enc_block(curr_X, non_padding_matrix)
 
             block_outputs.append(curr_X)
 
         return curr_X, block_outputs, non_padding_matrix
-
-
-

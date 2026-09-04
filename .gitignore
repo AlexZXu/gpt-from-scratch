@@ -3,3 +3,8 @@ __pycache__/
 .DS_Store
 .venv/
 en-fr.csv
+en-fr-short.cache
+
+# preprocessed corpus cache, rebuilt on demand from the csv
+*.cache/
+transformer_weights.pth
