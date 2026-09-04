@@ -4,7 +4,7 @@ import torch
 import json
 
 CHECKPOINT = "transformer_weights.pth"
-VOCAB = "data-processor/en-fr.cache/vocab.json"
+VOCAB = "data-processor/en-fr-short.vocab.json"  # written by og_custom_dataset.py
 
 PAD_ID, UNK_ID, BOS_ID, EOS_ID = 0, 1, 2, 3
 

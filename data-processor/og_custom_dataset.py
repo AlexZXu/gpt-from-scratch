@@ -8,6 +8,11 @@ import torch.optim as optim
 import torch.nn as nn
 import time
 import datetime
+import json
+
+CSV = "data-processor/en-fr-short.csv"
+CHECKPOINT = "transformer_weights.pth"
+VOCAB = "data-processor/en-fr-short.vocab.json"
 
 class CustomTextDataset(Dataset):
     def __init__(self, csv_file, transform=None):
@@ -101,9 +106,15 @@ def main():
     torch.set_default_device("mps")
     torch.set_default_dtype(torch.float32)
 
-    ds = CustomTextDataset(csv_file="data-processor/en-fr-short.csv")
+    ds = CustomTextDataset(csv_file=CSV)
     enc_vocab_dim, dec_vocab_dim = ds.export_vocab_dims()
     enc_max_seq_len, dec_max_seq_len = ds.max_seq_len()
+
+    # The vocab is rebuilt from the CSV on every run, so inference has no way to
+    # recover this exact token -> id mapping unless training writes it down.
+    eng_vocab, fra_vocab = ds.export_vocab()
+    with open(VOCAB, "w") as f:
+        json.dump({"src": eng_vocab, "tgt": fra_vocab}, f)
 
     dl = DataLoader(dataset=ds, batch_size=32, collate_fn=collate_fn)
 
@@ -116,10 +127,13 @@ def main():
 
     transformer = Transformer(transformer_props=props)
     transformer = transformer.to(device=device)
-    adam = optim.Adam(params=transformer.parameters(), betas=(0.9, 0.98), eps=1e-9)
+    # Adam's default 1e-3 is too hot for a post-LN transformer with no warmup: the
+    # model collapses to predicting the single most common token and the loss sticks
+    # at the unigram entropy, which is where the <eos>-less "de de de" output came from.
+    adam = optim.Adam(params=transformer.parameters(), lr=1e-4, betas=(0.9, 0.98), eps=1e-9)
     criterion = nn.CrossEntropyLoss(ignore_index=0)
 
-    for epoch in range(100):
+    for epoch in range(20):
         running_loss = 0
         for batch in dl:
             transformer.zero_grad()
@@ -134,14 +148,20 @@ def main():
             true_tensor = true_tensor.flatten()
 
             loss = criterion(results, true_tensor)
-            running_loss += loss
+            running_loss += loss.item()
 
             loss.backward()
 
             adam.step()
 
         running_loss /= len(dl)
-        torch.save(transformer.state_dict(), 'transformer_weights.pth')
+
+        # Saving the props alongside the weights so inference rebuilds the same
+        # shapes instead of guessing at the TransformerProps defaults.
+        torch.save({
+            "model": transformer.state_dict(),
+            "props": vars(props),
+        }, CHECKPOINT)
 
         elapsed_time = time.strftime("%H:%M:%S", time.gmtime(time.time() - start_time))
         print(f"EPOCH {epoch}: {running_loss}")
