@@ -8,3 +8,5 @@ en-fr-short.cache
 # preprocessed corpus cache, rebuilt on demand from the csv
 *.cache/
 transformer_weights.pth
+training-checks
+.claude

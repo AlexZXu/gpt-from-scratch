@@ -37,11 +37,16 @@ class Transformer(nn.Module):
         return self.decoder(Y, encoder_output, encoder_padding_mask, cache=cache)
 
     @torch.no_grad()
-    def generate(self, X, bos_id, eos_id, max_new_tokens=50, use_cache=True):
+    def generate(self, X, bos_id, eos_id, max_new_tokens=50, use_cache=True, on_token=None):
         """Greedy decode. Returns (batch, generated_len) starting with bos_id.
 
         Assumes no padding in the decoder input, which holds for greedy decoding:
         every sequence in the batch grows by exactly one token per step.
+
+        on_token, when given, is called with the ids decoded at each step (one per
+        batch row) as soon as they are produced, so a caller can show a translation
+        while it is being generated instead of only once the loop has finished. A
+        row that has already emitted its <eos> keeps reporting padding.
         """
 
         was_training = self.training
@@ -64,6 +69,9 @@ class Transformer(nn.Module):
             # Anything already past its <eos> keeps emitting padding.
             next_token = next_token.masked_fill(finished, 0)
             generated = torch.cat((generated, next_token.unsqueeze(1)), dim=1)
+
+            if (on_token is not None):
+                on_token(next_token.tolist())
 
             finished = finished | (next_token == eos_id)
             if (bool(finished.all())):

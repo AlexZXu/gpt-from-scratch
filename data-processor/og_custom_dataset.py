@@ -161,6 +161,7 @@ def main():
         torch.save({
             "model": transformer.state_dict(),
             "props": vars(props),
+            "vocab": VOCAB,
         }, CHECKPOINT)
 
         elapsed_time = time.strftime("%H:%M:%S", time.gmtime(time.time() - start_time))

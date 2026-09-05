@@ -402,9 +402,122 @@ def build_dataloader(dataset, batch_size, num_workers, device, shuffle=True, see
         # Workers re-open the memmaps on every epoch otherwise.
         persistent_workers=(num_workers > 0),
         prefetch_factor=(4 if num_workers > 0 else None),
+        # A worker that wedges on a memmap page fault would otherwise hang the run
+        # forever with no output; this turns that silent stall into a loud error.
+        timeout=(300 if num_workers > 0 else 0),
     )
 
     return loader, sampler
+
+
+# --------------------------------------------------------------------------------
+# sanity checks
+# --------------------------------------------------------------------------------
+
+# Free-form probes, plus rows pulled straight from the corpus so each check shows a
+# reference translation next to what the model actually produced.
+PROBE_SENTENCES = [
+    "site map",
+    "how it works",
+    "the government of canada",
+    "this is a test of the system",
+]
+
+
+def decode(ids, inv_vocab, stop_at_eos=True):
+    """Token ids -> text, dropping <pad>/<bos> and cutting at <eos>."""
+    words = []
+    for token_id in ids:
+        token_id = int(token_id)
+        if (token_id == EOS_ID and stop_at_eos):
+            break
+        if (token_id in (PAD_ID, BOS_ID)):
+            continue
+        words.append(inv_vocab.get(token_id, f"<id:{token_id}>"))
+
+    return " ".join(words)
+
+
+@torch.no_grad()
+def sanity_check(model, dataset, src_vocab, inv_tgt, device, out_dir,
+                 step, epoch, loss, elapsed, lr, eval_indices, max_new_tokens=60):
+    """Greedy-decode a fixed set of inputs and write the result to its own txt file.
+
+    Also records the encoder's spread across positions. That number collapsing to
+    ~0 means every position encodes the same vector, i.e. the decoder has stopped
+    conditioning on the source and is running as a plain language model -- the
+    failure that is invisible in the loss curve alone.
+    """
+    was_training = model.training
+    model.eval()
+
+    lines = [
+        f"step {step} | epoch {epoch} | train loss {loss:.4f} | lr {lr:.2e} | elapsed {elapsed}",
+        "",
+        "--- free-form probes ---",
+    ]
+
+    outputs = []
+
+    for sentence in PROBE_SENTENCES:
+        tokens = sentence.lower().split()
+        ids = [BOS_ID] + [src_vocab.get(token, UNK_ID) for token in tokens] + [EOS_ID]
+        unknown = [token for token in tokens if token not in src_vocab]
+
+        src = torch.tensor([ids], dtype=torch.long, device=device)
+        generated = model.generate(src, bos_id=BOS_ID, eos_id=EOS_ID, max_new_tokens=max_new_tokens)
+        hypothesis = decode(generated[0].tolist(), inv_tgt)
+        outputs.append(hypothesis)
+
+        lines.append(f"en:  {sentence}")
+        lines.append(f"fr:  {hypothesis}")
+        if (unknown):
+            lines.append(f"     (out-of-vocab source tokens: {', '.join(unknown)})")
+        lines.append("")
+
+    lines.append("--- corpus rows (seen during training) ---")
+
+    inv_src = {idx: token for token, idx in src_vocab.items()}
+
+    for idx in eval_indices:
+        src_ids, tgt_ids = dataset[idx]
+
+        src = torch.tensor([list(src_ids)], dtype=torch.long, device=device)
+        generated = model.generate(src, bos_id=BOS_ID, eos_id=EOS_ID, max_new_tokens=max_new_tokens)
+        hypothesis = decode(generated[0].tolist(), inv_tgt)
+        outputs.append(hypothesis)
+
+        lines.append(f"[row {idx}]")
+        lines.append(f"en:  {decode(src_ids, inv_src)}")
+        lines.append(f"ref: {decode(tgt_ids, inv_tgt)}")
+        lines.append(f"out: {hypothesis}")
+        lines.append("")
+
+    # Two cheap collapse detectors.
+    probe_src = torch.tensor(
+        [[BOS_ID] + [src_vocab.get(t, UNK_ID) for t in PROBE_SENTENCES[0].lower().split()] + [EOS_ID]],
+        dtype=torch.long, device=device,
+    )
+    encoder_output, _, _ = model.encoder(probe_src)
+    position_spread = encoder_output[0].std(dim=0).mean().item()
+    distinct = len(set(outputs))
+
+    lines.append("--- diagnostics ---")
+    lines.append(f"distinct outputs: {distinct}/{len(outputs)}"
+                 f"{'   <-- WARNING: model ignores its input' if distinct == 1 else ''}")
+    lines.append(f"encoder spread across positions: {position_spread:.6f}"
+                 f"{'   <-- WARNING: encoder collapsed' if position_spread < 1e-3 else ''}")
+    lines.append("")
+
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, f"step-{step:08d}.txt")
+    with open(path, "w") as f:
+        f.write("\n".join(lines))
+
+    if (was_training):
+        model.train()
+
+    return path, distinct, position_spread
 
 
 # --------------------------------------------------------------------------------
@@ -473,7 +586,10 @@ def main():
     parser.add_argument("--min-freq", type=int, default=2)
     parser.add_argument("--max-vocab", type=int, default=32000)
     parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--num-workers", type=int, default=4)
+    # __getitem__ is a memmap slice, so workers buy little here while every extra
+    # spawned process is another way for the run to wedge on macOS. Two is enough
+    # to keep the queue full.
+    parser.add_argument("--num-workers", type=int, default=2)
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--max-steps", type=int, default=None,
                         help="stop after this many steps; for smoke tests")
@@ -487,6 +603,10 @@ def main():
                         help="steps between allocator cache drops; 0 disables")
     parser.add_argument("--save-every", type=int, default=2000,
                         help="steps between checkpoints; one epoch here is very long")
+    parser.add_argument("--check-every", type=int, default=1000,
+                        help="steps between sanity checks; 0 disables")
+    parser.add_argument("--checks-dir", default="training-checks",
+                        help="folder for the per-check txt files")
     args = parser.parse_args()
 
     start_time = time.time()
@@ -530,6 +650,7 @@ def main():
     criterion = nn.CrossEntropyLoss(ignore_index=PAD_ID)
 
     step = 0
+    skipped_oom = 0
     if (args.resume and os.path.exists(args.checkpoint)):
         step = load_checkpoint(args.checkpoint, transformer, optimizer, scheduler)
 
@@ -540,7 +661,29 @@ def main():
             "scheduler": scheduler.state_dict(),
             "step": step,
             "props": vars(props),
+            # Recording which vocabulary these ids mean, so inference can never pair
+            # the weights with a different mapping and decode nonsense.
+            "vocab": ds.paths["vocab"],
         }, args.checkpoint)
+
+    src_vocab, tgt_vocab = ds.export_vocab()
+    inv_tgt = {idx: token for token, idx in tgt_vocab.items()}
+    epoch = 0  # so a check before the first epoch still has something to report
+    # Fixed rows, so every check reports on the same examples and they stay comparable.
+    eval_indices = [i for i in (0, 1_000, 50_000, 500_000) if i < len(ds)]
+
+    def check(loss_value):
+        elapsed = time.strftime("%H:%M:%S", time.gmtime(time.time() - start_time))
+        path, distinct, spread = sanity_check(
+            transformer, ds, src_vocab, inv_tgt, device, args.checks_dir,
+            step, epoch, loss_value, elapsed, scheduler.get_last_lr()[0], eval_indices,
+        )
+        print(f"  sanity check -> {path} (distinct {distinct}, encoder spread {spread:.4f})", flush=True)
+
+    # A baseline before any training, which also proves the check path works now
+    # rather than failing for the first time thousands of steps in.
+    if (args.check_every):
+        check(float("nan"))
 
     for epoch in range(args.epochs):
         sampler.set_epoch(epoch)
@@ -558,13 +701,36 @@ def main():
             decoder_input = tgt[:, :-1]
             labels = tgt[:, 1:]
 
-            logits = transformer(src, decoder_input)
-            loss = criterion(logits.reshape(-1, logits.shape[-1]), labels.reshape(-1))
+            # Length bucketing means batch cost varies a lot from step to step, so an
+            # unlucky batch of maximum-length rows can spike past the working set. One
+            # such batch should cost this step, not the whole run.
+            try:
+                logits = transformer(src, decoder_input)
+                loss = criterion(logits.reshape(-1, logits.shape[-1]), labels.reshape(-1))
 
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(transformer.parameters(), args.clip)
-            optimizer.step()
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(transformer.parameters(), args.clip)
+                optimizer.step()
+            except RuntimeError as error:
+                if ("out of memory" not in str(error).lower()):
+                    raise
+
+                skipped_oom += 1
+                print(f"  OOM on a {tuple(src.shape)}/{tuple(decoder_input.shape)} batch;"
+                      f" skipping (total skipped: {skipped_oom})", flush=True)
+
+                # The forward may have died before these were bound, so drop them by
+                # name rather than with del.
+                optimizer.zero_grad(set_to_none=True)
+                logits = loss = None
+                if (device.type == "mps"):
+                    torch.mps.empty_cache()
+                elif (device.type == "cuda"):
+                    torch.cuda.empty_cache()
+
+                continue
+
             scheduler.step()
 
             step += 1
@@ -593,12 +759,18 @@ def main():
             if (step % args.save_every == 0):
                 save()
 
+            if (args.check_every and step % args.check_every == 0):
+                check(running_loss / running_steps)
+
             if (args.max_steps is not None and step >= args.max_steps):
                 break
 
         save()
         elapsed = time.strftime("%H:%M:%S", time.gmtime(time.time() - start_time))
-        print(f"EPOCH {epoch}: {running_loss / max(running_steps, 1):.4f} | TRAINING TIME: {elapsed}")
+        print(f"EPOCH {epoch}: {running_loss / max(running_steps, 1):.4f} | TRAINING TIME: {elapsed}", flush=True)
+
+        if (args.check_every):
+            check(running_loss / max(running_steps, 1))
 
         if (args.max_steps is not None and step >= args.max_steps):
             print(f"stopping at --max-steps {args.max_steps}")
